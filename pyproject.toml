@@ -1,0 +1,14 @@
+[project]
+name = "revapitest"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "requests>=2.34.2",
+    "starlette>=1.11.2",
+    "uvicorn>=0.58.0",
+]
+
+[dependency-groups]
+dev = [
+    "reverse-api-engineer>=0.20.0",
+]

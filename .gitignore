@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+.env
+.env.*
+*.har
+rae-run.*
+# ID реальных клиентов
+test_ids.txt
+*_ids.txt
+
+# локальные настройки Claude
+.claude/
+
+*.log
+*.rsc

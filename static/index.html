@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ваш магазин MadOut 2</title>
+<style>
+:root { --bg:#f4f4f1; --panel:#fff; --ink:#1c1d1a; --muted:#686a62; --line:#dcdcd5; --accent:#c8321f; --accent-ink:#fff; --well:#e7e7e1; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#171815; --panel:#21221e; --ink:#eeeee8; --muted:#a0a297; --line:#36372f; --accent:#e2503b; --accent-ink:#fff; --well:#2b2c26; }
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 "Segoe UI",system-ui,sans-serif; }
+main { max-width:1120px; margin:0 auto; padding:32px 16px 64px; }
+header { display:flex; flex-wrap:wrap; gap:4px 24px; justify-content:space-between; align-items:baseline; }
+h1 { font-size:26px; margin:0; }
+h2 { font-size:19px; margin:32px 0 12px; }
+.muted { color:var(--muted); font-size:14px; }
+.num { font-variant-numeric:tabular-nums; }
+form { display:flex; gap:8px; margin:20px 0 12px; max-width:520px; }
+input[type=text] { flex:1; min-width:0; font:inherit; font-size:18px; padding:10px 14px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--ink); }
+button { font:inherit; font-weight:600; padding:10px 20px; border:0; border-radius:8px; background:var(--accent); color:var(--accent-ink); cursor:pointer; white-space:nowrap; }
+button:disabled { opacity:.55; cursor:default; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+#status:not(:empty) { margin:16px 0; }
+#status.error { color:var(--accent); font-weight:600; }
+#player { margin-top:24px; padding-top:20px; border-top:1px solid var(--line); }
+#player strong { font-size:20px; overflow-wrap:anywhere; }
+.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:14px; }
+article { background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; display:flex; flex-direction:column; }
+.pic { height:140px; background:var(--well); display:flex; }
+.pic img { width:100%; height:100%; object-fit:cover; }
+.pic img.icon { object-fit:contain; padding:12px; }
+.body { padding:12px 14px 14px; display:flex; flex-direction:column; gap:8px; flex:1; }
+.body h3 { font-size:16px; margin:0; overflow-wrap:anywhere; }
+.body ul { margin:0; padding:0; list-style:none; font-size:14px; }
+.price { margin-top:auto; display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; }
+.price b { font-size:20px; }
+[hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Ваш магазин MadOut 2</h1>
+    <span class="muted num" id="rotation"></span>
+  </header>
+  <form id="form">
+    <input type="text" id="uid" inputmode="numeric" autocomplete="off" placeholder="Ваш ID в игре" aria-label="Ваш ID в игре" required>
+    <button id="go">Показать товары</button>
+  </form>
+  <div id="status" role="status"></div>
+  <div id="player" hidden></div>
+  <div id="result"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text != null) node.textContent = text;
+  return node;
+};
+const nf = new Intl.NumberFormat('ru-RU');
+let data = null;
+let skew = 0; // на сколько часы сервера впереди часов клиента
+const serverNow = () => Date.now() / 1000 + skew;
+
+function duration(sec) {
+  const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+  return d ? `${d} д ${h} ч` : h ? `${h} ч ${m} мин` : m ? `${m} мин` : 'меньше минуты';
+}
+// ротация каждый день в 12:00 МСК = 09:00 UTC
+function nextRotation(from) {
+  const t = new Date(from * 1000);
+  const at = Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate(), 9) / 1000;
+  return at > from ? at : at + 86400;
+}
+
+function card(offer) {
+  const root = el('article'), pic = el('div', 'pic'), body = el('div', 'body');
+  if (offer.image) {
+    const img = el('img', offer.image.includes('/cdn/') ? '' : 'icon');
+    img.src = offer.image; img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer';
+    img.onerror = () => img.remove();
+    pic.append(img);
+  }
+  body.append(el('h3', '', offer.title));
+  if (offer.details.length) {
+    const list = el('ul', 'num');
+    offer.details.forEach(line => list.append(el('li', '', line)));
+    body.append(list);
+  }
+  const now = serverNow();
+  if (offer.left) body.append(el('div', 'muted num', `Осталось покупок: ${offer.left.remaining}` + (offer.left.limit ? ` из ${offer.left.limit}` : '')));
+  if (offer.expires > now) body.append(el('div', 'muted num', `Ещё ${duration(offer.expires - now)}`));
+  const price = el('div', 'price num');
+  price.append(el('b', '', nf.format(offer.price) + ' ₽'));
+  body.append(price);
+  if (offer.image) root.append(pic);
+  root.append(body);
+  return root;
+}
+
+function render() {
+  $('result').replaceChildren();
+  $('player').hidden = !data;
+  if (!data) return;
+  const count = data.sections.reduce((sum, s) => sum + s.offers.length, 0);
+  $('player').replaceChildren(
+    el('strong', '', data.player.nickname),
+    el('div', 'muted num', `ID ${data.player.id}. Доступно товаров: ${count}`));
+  for (const section of data.sections) {
+    const block = el('section'), grid = el('div', 'grid');
+    section.offers.forEach(o => grid.append(card(o)));
+    block.append(el('h2', '', section.title), grid);
+    $('result').append(block);
+  }
+  if (!count) $('result').append(el('p', 'muted', 'Сейчас для вас нет доступных товаров. Новые акции появятся после 12:00 МСК.'));
+}
+
+let lastRequest = 0;
+// quiet: обновление по таймеру, старый список остаётся на экране до ответа
+async function check(id, quiet = false) {
+  const request = ++lastRequest;
+  if (!quiet) {
+    $('go').disabled = true;
+    $('status').className = 'muted';
+    $('status').textContent = 'Загружаю товары…';
+    data = null; render();
+  }
+  try {
+    const response = await fetch('/api/offers?id=' + encodeURIComponent(id));
+    const body = await response.json().catch(() => ({ error: 'Что-то пошло не так, попробуйте позже' }));
+    if (request !== lastRequest) return;
+    if (!response.ok) throw new Error(body.error);
+    data = body;
+    skew = data.checked_at - Date.now() / 1000;
+    $('status').textContent = '';
+    render();
+  } catch (error) {
+    if (request !== lastRequest) return;
+    data = null; render();
+    $('status').className = 'error';
+    $('status').textContent = error instanceof TypeError ? 'Нет связи с сайтом, попробуйте ещё раз' : error.message;
+  } finally { if (request === lastRequest) $('go').disabled = false; }
+}
+
+$('form').addEventListener('submit', e => { e.preventDefault(); check($('uid').value.trim()); });
+function tick() {
+  const now = serverNow();
+  $('rotation').textContent = 'Новые акции через ' + duration(nextRotation(now) - now);
+  // список, загруженный до ротации, уже неверный
+  if (data && now >= nextRotation(data.checked_at)) {
+    data = null; render();
+    $('status').className = 'muted';
+    $('status').textContent = 'Акции обновились в 12:00 МСК, введите ID ещё раз.';
+  } else if (data && !document.hidden && data.sections.some(s => s.offers.some(o => o.expires && o.expires <= now))) {
+    // у товара вышло время: состав и бонусы могли измениться
+    check(String(data.player.id), true);
+  }
+}
+tick(); setInterval(tick, 15000);
+document.addEventListener('visibilitychange', tick);
+</script>
+</body>
+</html>
